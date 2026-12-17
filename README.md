@@ -14,7 +14,7 @@ BYOK (bring-your-own-key) ComfyUI nodes for generating video and images through 
 
 | Provider | `provider` value | Models | Aspect ratios | Resolutions | Duration |
 |---|---|---|---|---|---|
-| Google Gemini (Veo + Omni Flash) | `gemini` | Fetched live from your account via `google-genai` (filtered to models Google's own listing says still support video generation); falls back to a built-in list of Veo models (`veo-3.1-fast-generate-preview`, `veo-3.1-generate-preview`, `veo-3.1-generate-001`, `veo-3.1-lite-generate-preview`, `veo-2.0-generate-001`) plus Omni Flash models (`gemini-omni-1.1-flash`, `gemini-omni-flash-preview`) if that fails | Veo: 16:9, 9:16 · Omni: 16:9, 9:16 | Veo: 720, 1080, plus 4K on Veo 3.1 (non-Lite) — Veo 2.0 is 720-only · Omni: 360, 720, 1080, 4K | Veo: 4–8s (1080/4K are locked to 8s by Google, not enforced by this dropdown) · Omni: 3–10s |
+| Google Gemini (Veo + Omni Flash) | `gemini` | Fetched live from your account via `google-genai` (filtered to models Google's own listing says still support video generation); falls back to a built-in list of Veo models (`veo-3.1-fast-generate-preview`, `veo-3.1-generate-preview`, `veo-3.1-generate-001`, `veo-3.1-lite-generate-preview`, `veo-2.0-generate-001`) plus Omni Flash models (`gemini-omni-1.2-flash`, `gemini-omni-1.1-flash`, `gemini-omni-flash-preview`) if that fails | Veo: 16:9, 9:16 · Omni: 16:9, 9:16 | Veo: 720, 1080, plus 4K on Veo 3.1 (non-Lite) — Veo 2.0 is 720-only · Omni: 360, 720, 1080, 4K | Veo: 4–8s (1080/4K are locked to 8s by Google, not enforced by this dropdown) · Omni: 3–15s on `gemini-omni-1.2-flash`, 3–10s on older Omni models (sent as `response_format.duration`) |
 | OpenAI (Sora) | `openai` | `sora-2`, `sora-2-pro`, `sora-2-pro-high-res` | 16:9, 9:16 | 1K, 2K | 4–12s* |
 | Azure OpenAI (Sora) | `azure` | `sora-2`, `sora-2-pro`, `sora-2-pro-high-res` | 16:9, 9:16 | 1K, 2K | 4–12s* |
 | RunwayML | `runwayml` | `gen3a_turbo`, `gen4_turbo`, `gen4_aleph` | 16:9, 9:16 | 1K, 2K | 5s or 10s |
@@ -24,6 +24,8 @@ BYOK (bring-your-own-key) ComfyUI nodes for generating video and images through 
 Gemini's model list is fetched live from `google.genai.Client().models.list()` at node-registration time when a Gemini API key is available on the ComfyUI server, so new Veo/Omni releases show up automatically without an update to this package. The single `gemini` provider's `model` dropdown lists both families together — picking a Veo model reveals Veo's settings, picking an Omni Flash model reveals Omni's.
 
 **Omni Flash is a different API shape than Veo, under the hood.** It runs through litellm's request/response Interactions API (`litellm.interactions.acreate`) instead of the polling `avideo_generation`/`avideo_status`/`avideo_content` calls Veo and the other providers use, so there's no in-progress polling for it — the node just waits on the single call. Only one-shot text-to-video is wired up today; Omni Flash's headline features — image/video-conditioned generation and multi-turn conversational editing — aren't implemented (see [Roadmap](#roadmap)), so its models don't appear in the `image`-source `provider` dropdown. Very large outputs that Google delivers by URI instead of inline base64 aren't downloaded yet and will raise a clear error rather than silently failing.
+
+For the full Omni Flash feature set — video edit/extend, reference videos, multi-turn editing, 1080p/4K URI-delivered outputs — use the dedicated [**Gemini Omni Video (BYOK)**](#gemini-omni-video-byok) node instead, which calls Google's REST Interactions API directly.
 
 **Image-to-video** (a reference image conditioning the result) is currently supported for **Gemini (Veo and Omni Flash) only**. The other providers are text-to-video only for now — see [Roadmap](#roadmap). The models, aspect ratios, resolutions, and durations in the table above apply to both text- and image-to-video.
 
@@ -105,6 +107,27 @@ To animate a reference image instead of generating from text alone:
 
 Veo is single-image only; Omni Flash accepts multiple, per above. Neither supports tagging/naming individual images for reference within the prompt text (Omni Flash images are just referenced positionally/by natural language, e.g. "the first image" — there's no `@name` syntax on Google's side), video input (Omni Flash also accepts a short video, not just images), or Veo's interpolation/video-extension — see [Roadmap](#roadmap).
 
+### Gemini Omni Video (BYOK)
+
+A dedicated node for Google's Gemini Omni Flash (`external_api/video` → **Gemini Omni Video (BYOK)**). Unlike the litellm-based node above, it calls the Gemini API's REST Interactions endpoint (`POST https://generativelanguage.googleapis.com/v1beta/interactions`) directly with your `GEMINI_API_KEY` (or `GOOGLE_API_KEY`, or the node's `api_key` override — same [security caveat](#security-note)).
+
+| Input | Notes |
+|---|---|
+| `prompt` | What to generate, or the change to make. Keep edit prompts short ("Make the phone invisible. Keep everything else the same"); say "Extend this video" to extend. |
+| `model` | `gemini-omni-1.2-flash` (default, 3–15s), `gemini-omni-1.1-flash` (Google routes it to 1.2), `gemini-omni-flash-preview` (shut down by Google) — the older two are limited to 3–10s here. |
+| `task` | `auto` (default, recommended by Google — the model infers the mode), or an explicit fallback: `text_to_video`, `image_to_video`, `reference_to_video`, `edit`, `extend`. |
+| `resolution` | `360p`, `720p` (default), `1080p`, `4k`. 1080p/4k request URI delivery and are downloaded from the Gemini Files API. |
+| `aspect_ratio` | `16:9` or `9:16` (not sent for `edit`/`extend`, which keep the input's). |
+| `duration` | `model_default` (10s) or `3s`–`15s`; for `extend` it's the length added. |
+| `images` | Optional IMAGE batch (up to 6, e.g. via **Batch Images**), sent inline as PNG in order. For `image_to_video`: first = start frame, optional second = end frame. |
+| `video_1`…`video_3` | Optional VIDEO inputs, uploaded through the Gemini Files API. `video_1` is the clip to edit (≤15s) or extend; extra ones are reference videos (≤3s each). |
+| `previous_interaction_id` | Connect another Omni node's `interaction_id` output to edit or extend that result without re-uploading it (`task` must be `auto`). |
+| `seed`, `poll_interval`, `timeout` | Seed only forces re-runs (Omni has no seed). Polls every 10s by default, gives up and cancels after 900s. |
+
+Outputs: `VIDEO` and `interaction_id` (STRING). Interactions are created with `store: true` so a later node can reference them.
+
+The node validates combinations Google rejects before calling the API (e.g. media attached to `text_to_video`, `image_to_video` without 1–2 images, `edit`/`extend` without exactly one video, first/last-frame or extension over 10s, extended total over 30s, durations over the model's maximum, more than 6 images / 3 videos). Generation runs in background mode (`background: true`) and is polled until it completes; if Google refuses background mode for the model, it falls back to a single blocking request. Editing/extending *uploaded* videos isn't available in the EEA, Switzerland, or the UK (editing generated videos via `previous_interaction_id` is).
+
 ### Image generation (Gemini: Imagen & Nano Banana)
 
 1. Add the node: right-click canvas → Add Node → `external_api/image` → **API Image Generate (BYOK)**.
@@ -123,8 +146,7 @@ Optional input: `api_key` (see [Security note](#security-note)).
 - **RunwayML `gen4_image`/`gen4_image_turbo` miscategorization** — these are image models, not video, but were previously listed (and still callable) under the video node's RunwayML provider; they've been removed from there but not yet added to the image node.
 - **Image-to-video** — implemented for Gemini (both Veo and Omni Flash; set `source` to `image`). Support for the other providers (OpenAI/Azure Sora, RunwayML) is future work.
 - **Veo multi-image references** — Veo 3.1 itself supports up to 3 reference images plus last-frame interpolation and video extension, but litellm's Veo integration (`avideo_generation`) only exposes a single `image` field with no way to pass more — reaching Veo's real multi-image capability would mean bypassing litellm with a raw HTTP call, which isn't done here. Omni Flash, by contrast, already accepts a batch of any size (see above) since its `input` is just a list we build ourselves.
-- **Gemini Omni Flash: video input and conversational editing** — Omni Flash also accepts a short video as conditioning input (not just images) and supports iteratively refining a result across turns via `previous_interaction_id`. Neither is wired up yet.
-- **Gemini Omni Flash: large (uri-delivered) outputs** — Google delivers big videos by URI instead of inline base64; downloading those isn't implemented yet, so such a response raises a clear error instead of returning a video.
+- **Gemini Omni Flash in the litellm node** — video input, conversational editing, and URI-delivered outputs are only available in the dedicated [Gemini Omni Video (BYOK)](#gemini-omni-video-byok) node, not in **API Video Generate (BYOK)**.
 
 ## Development
 

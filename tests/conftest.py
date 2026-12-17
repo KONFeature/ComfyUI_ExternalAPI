@@ -2,7 +2,7 @@
 
 `comfy_api` only exists inside a running ComfyUI install, so unit tests fake
 just enough of its surface (io.Schema/Input/Output/NodeOutput, ComfyAPI,
-InputImpl.VideoFromFile) to import and exercise src/nodes.py in isolation.
+InputImpl.VideoFromFile, Types) to import and exercise src/nodes.py in isolation.
 """
 
 import sys
@@ -33,7 +33,7 @@ def _install_fake_comfy_api():
         def Output(name=None, **kwargs):
             return _OutputSpec(name, **kwargs)
 
-    class String(_InputFactory):
+    class String(_InputFactory, _OutputFactory):
         pass
 
     class Float(_InputFactory):
@@ -65,7 +65,7 @@ def _install_fake_comfy_api():
         def Input(id, options=None, **kwargs):
             return _DynamicComboInputSpec(id, options=options, **kwargs)
 
-    class Video(_OutputFactory):
+    class Video(_InputFactory, _OutputFactory):
         pass
 
     class Hidden:
@@ -114,11 +114,17 @@ def _install_fake_comfy_api():
 
     InputImpl = types.SimpleNamespace(VideoFromFile=VideoFromFile)
 
+    Types = types.SimpleNamespace(
+        VideoContainer=types.SimpleNamespace(MP4="mp4"),
+        VideoCodec=types.SimpleNamespace(H264="h264"),
+    )
+
     latest = types.SimpleNamespace(
         io=io,
         ComfyExtension=ComfyExtension,
         ComfyAPI=ComfyAPI,
         InputImpl=InputImpl,
+        Types=Types,
     )
 
     comfy_api = types.ModuleType("comfy_api")

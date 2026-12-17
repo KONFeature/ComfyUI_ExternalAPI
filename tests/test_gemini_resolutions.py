@@ -26,3 +26,22 @@ def test_veo_resolution_kwargs_maps_4k():
         {"size": "16:9", "resolution": "4K", "seconds": 8, "person_generation": "allow_all"},
     )
     assert kwargs["resolution"] == "4k"
+
+
+def _seconds_input(model_id):
+    inputs = GeminiModel.video_settings_inputs(model_id)
+    return next(i for i in inputs if i.name == "seconds")
+
+
+def test_omni_1_2_allows_15_seconds_older_omni_10():
+    assert _seconds_input("gemini-omni-1.2-flash").kwargs["max"] == 15
+    assert _seconds_input("gemini-omni-1.1-flash").kwargs["max"] == 10
+    assert _seconds_input("gemini-omni-flash-preview").kwargs["max"] == 10
+    assert _seconds_input("gemini-omni-1.2-flash").kwargs["default"] == 10
+
+
+def test_omni_kwargs_send_duration():
+    kwargs = GeminiModel.video_kwargs(
+        "gemini-omni-1.2-flash", {"size": "9:16", "resolution": "720", "seconds": 15}
+    )
+    assert kwargs["response_format"]["duration"] == "15s"

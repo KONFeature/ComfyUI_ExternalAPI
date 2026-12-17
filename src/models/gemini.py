@@ -3,6 +3,7 @@ import base64
 from comfy_api.latest import io
 
 from .base import Model
+from ..gemini_omni import OMNI_DEFAULT_SECONDS, OMNI_MIN_SECONDS, omni_max_seconds
 from ..settings.base import Resolutions, Sizes
 from ..settings.video import VideoSettings, reference_image_input
 
@@ -28,6 +29,7 @@ VEO_STATIC_MODELS = [
 VEO_GENERATION_ACTION = "predictLongRunning"
 
 OMNI_STATIC_MODELS = [
+    "gemini-omni-1.2-flash",
     "gemini-omni-1.1-flash",
     "gemini-omni-flash-preview",
 ]
@@ -72,12 +74,23 @@ VEO_SIZE = [Sizes._16_9, Sizes._9_16]
 VEO_MIN_SECONDS = 4
 VEO_MAX_SECONDS = 8
 
-OMNI_VIDEO_SETTINGS = VideoSettings(
-    SIZE=[Sizes._16_9, Sizes._9_16],
-    RESOLUTIONS=[Resolutions._360, Resolutions._720, Resolutions._1080, Resolutions._4K],
-    MIN_SECONDS=3,
-    MAX_SECONDS=10,
-)
+
+def _omni_video_settings(model_id: str) -> VideoSettings:
+    return VideoSettings(
+        SIZE=[Sizes._16_9, Sizes._9_16],
+        RESOLUTIONS=[Resolutions._360, Resolutions._720, Resolutions._1080, Resolutions._4K],
+        MIN_SECONDS=OMNI_MIN_SECONDS,
+        MAX_SECONDS=omni_max_seconds(model_id),
+    )
+
+
+def _omni_settings_inputs(model_id: str):
+    settings = _omni_video_settings(model_id)
+    return [
+        settings.size_input(),
+        settings.resolution_input(),
+        settings.seconds_input(default=OMNI_DEFAULT_SECONDS),
+    ]
 
 
 def _is_omni(model_id: str) -> bool:
@@ -167,11 +180,7 @@ class GeminiModel(Model):
     @classmethod
     def video_settings_inputs(cls, model_id: str | None = None):
         if _is_omni(model_id or ""):
-            return [
-                OMNI_VIDEO_SETTINGS.size_input(),
-                OMNI_VIDEO_SETTINGS.resolution_input(),
-                OMNI_VIDEO_SETTINGS.seconds_input(),
-            ]
+            return _omni_settings_inputs(model_id)
         veo_settings = _veo_video_settings(model_id or "")
         return [
             veo_settings.size_input(),
@@ -189,12 +198,7 @@ class GeminiModel(Model):
     @classmethod
     def image_to_video_settings_inputs(cls, model_id: str | None = None):
         if _is_omni(model_id or ""):
-            return [
-                OMNI_VIDEO_SETTINGS.size_input(),
-                OMNI_VIDEO_SETTINGS.resolution_input(),
-                OMNI_VIDEO_SETTINGS.seconds_input(),
-                reference_image_input(),
-            ]
+            return [*_omni_settings_inputs(model_id), reference_image_input()]
         veo_settings = _veo_video_settings(model_id or "")
         return [
             veo_settings.size_input(),
@@ -213,13 +217,14 @@ class GeminiModel(Model):
     @classmethod
     def video_kwargs(cls, model_id: str, settings: dict) -> dict:
         if _is_omni(model_id):
-            return {
-                "response_format": {
-                    "type": "video",
-                    "aspect_ratio": settings["size"],
-                    "resolution": OMNI_RESOLUTION_LABELS[settings["resolution"]],
-                }
+            response_format = {
+                "type": "video",
+                "aspect_ratio": settings["size"],
+                "resolution": OMNI_RESOLUTION_LABELS[settings["resolution"]],
             }
+            if settings.get("seconds"):
+                response_format["duration"] = f"{settings['seconds']}s"
+            return {"response_format": response_format}
         kwargs = {
             "aspectRatio": settings["size"],
             "resolution": VEO_RESOLUTION_MAP[settings["resolution"]],
@@ -275,7 +280,8 @@ class GeminiModel(Model):
                     return base64.b64decode(data)
                 raise RuntimeError(
                     "Gemini Omni returned the video by reference (uri) instead of inline "
-                    "base64 data; downloading a uri-delivered video isn't supported yet."
+                    "base64 data, which this litellm-based node can't download. Use the "
+                    "'Gemini Omni Video (BYOK)' node instead, which handles uri delivery."
                 )
         raise RuntimeError("Gemini Omni response contained no video output.")
 

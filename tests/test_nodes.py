@@ -204,6 +204,7 @@ def test_schema_builds_nested_source_provider_model_combo():
     gemini_text_model_ids = {o.key for o in gemini_text_model_input.options}
     assert "veo-3.1-fast-generate-preview" in gemini_text_model_ids
     assert "gemini-omni-flash-preview" in gemini_text_model_ids
+    assert "gemini-omni-1.2-flash" in gemini_text_model_ids
 
     veo_option = next(o for o in gemini_text_model_input.options if o.key == "veo-3.1-fast-generate-preview")
     veo_field_names = {i.name for i in veo_option.inputs}
@@ -359,6 +360,7 @@ def test_gemini_omni_uses_interactions_api_not_polling():
             "type": "video",
             "aspect_ratio": "16:9",
             "resolution": "720p",
+            "duration": "5s",
         }
         assert "api_key" not in kwargs
 
@@ -451,6 +453,7 @@ def test_gemini_omni_image_to_video_sends_text_and_image_content():
             "type": "video",
             "aspect_ratio": "16:9",
             "resolution": "720p",
+            "duration": "5s",
         }
 
         video = result.args[0]
